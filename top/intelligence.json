@@ -1,16 +1,16 @@
 {
-  "best_model": "poolside/laguna-xs-2.1",
-  "provider": "poolside",
+  "best_model": "nvidia/nemotron-3.5-bolt-e4b",
+  "provider": "nvidia",
   "score": 65,
   "intelligence": null,
   "uptime": 100.0,
-  "avg_response_time_ms": 6468.876712328767,
-  "best_response_time_ms": 1582,
-  "avg_time_to_first_token_ms": 402.8,
-  "avg_throughput_tps": 87.0,
-  "total_runs": 73,
-  "success_count": 73,
-  "wins": 37,
-  "last_seen": "2026-11-28T14:00:19Z",
-  "generated_at": "2026-11-28T14:06:56Z"
+  "avg_response_time_ms": 6071.648648648648,
+  "best_response_time_ms": 5471,
+  "avg_time_to_first_token_ms": 294.7,
+  "avg_throughput_tps": 83.5,
+  "total_runs": 74,
+  "success_count": 74,
+  "wins": 3,
+  "last_seen": "2026-11-28T15:00:15Z",
+  "generated_at": "2026-11-28T15:07:16Z"
 }
