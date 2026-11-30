@@ -1,16 +1,16 @@
 {
   "best_model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
   "provider": "nvidia",
-  "score": 80,
+  "score": 79,
   "intelligence": null,
   "uptime": 99.3,
-  "avg_response_time_ms": 7323.355244755245,
+  "avg_response_time_ms": 7323.534265734265,
   "best_response_time_ms": 1850,
-  "avg_time_to_first_token_ms": 1893.5,
+  "avg_time_to_first_token_ms": 1892.9,
   "avg_throughput_tps": 93.6,
   "total_runs": 720,
   "success_count": 715,
   "wins": 489,
-  "last_seen": "2026-11-30T08:00:16Z",
-  "generated_at": "2026-11-30T08:07:39Z"
+  "last_seen": "2026-11-30T09:00:16Z",
+  "generated_at": "2026-11-30T09:02:50Z"
 }
