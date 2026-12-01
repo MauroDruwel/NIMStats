@@ -4,13 +4,13 @@
   "score": 80,
   "intelligence": null,
   "uptime": 99.3,
-  "avg_response_time_ms": 6723.088111888112,
+  "avg_response_time_ms": 6714.262937062937,
   "best_response_time_ms": 1850,
-  "avg_time_to_first_token_ms": 1619.1,
-  "avg_throughput_tps": 94.6,
+  "avg_time_to_first_token_ms": 1617.9,
+  "avg_throughput_tps": 94.7,
   "total_runs": 720,
   "success_count": 715,
-  "wins": 480,
-  "last_seen": "2026-12-01T07:00:20Z",
-  "generated_at": "2026-12-01T07:04:32Z"
+  "wins": 481,
+  "last_seen": "2026-12-01T08:00:18Z",
+  "generated_at": "2026-12-01T08:04:14Z"
 }
