@@ -51,6 +51,7 @@ ALL_MODELS = [
     "mistralai/mistral-large-4-1t-a52b",
     "minimaxai/minimax-m3.1-flash",
     "moonshotai/kimi-k3.1-pro",
+    "thinkingmachines/inkling-2-small",
 ]
 
 GLM_THINKING_MODELS = {"z-ai/glm-5.3-flash"}
