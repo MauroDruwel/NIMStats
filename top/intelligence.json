@@ -6,11 +6,11 @@
   "uptime": 99.6,
   "avg_response_time_ms": 6997.239888423989,
   "best_response_time_ms": 2702,
-  "avg_time_to_first_token_ms": 1250.1,
+  "avg_time_to_first_token_ms": 1250.6,
   "avg_throughput_tps": 89.7,
   "total_runs": 720,
   "success_count": 717,
-  "wins": 222,
-  "last_seen": "2026-12-18T05:00:27Z",
-  "generated_at": "2026-12-18T05:05:22Z"
+  "wins": 221,
+  "last_seen": "2026-12-18T06:00:23Z",
+  "generated_at": "2026-12-18T06:06:49Z"
 }
