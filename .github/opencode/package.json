@@ -1,0 +1,11 @@
+{
+  "name": "nimstats-sync-tooling",
+  "private": true,
+  "description": "Pinned OpenCode CLI used by the model-list sync workflow.",
+  "devDependencies": {
+    "@opencode/cli": "2.6.6"
+  },
+  "allowScripts": {
+    "@opencode/cli": true
+  }
+}
