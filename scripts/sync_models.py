@@ -12,10 +12,13 @@ compares it against ALL_MODELS in scripts/test_models.py, then:
 Run manually:
   python scripts/sync_models.py --dry-run          # report only, change nothing
   python scripts/sync_models.py                    # apply changes + print report
-  python scripts/sync_models.py --report-path out.md
+  python scripts/sync_models.py --report-path out.md --plan-path plan.json
+  python scripts/sync_models.py --max-additions 0  # retirements and renames only
 
 The scheduled GitHub workflow (.github/workflows/sync-models.yml) runs this
-daily and opens/updates a PR with the resulting changes.
+with --max-additions 0 so retirements and renames are deterministic, then
+asks the pinned OpenCode CLI to review the JSON plan's candidates for
+additions before opening/updating a PR.
 """
 
 from __future__ import annotations
@@ -129,6 +132,7 @@ def plan_changes(
     current_set = {RENAMES.get(m, m) for m in current}
 
     scored: list[dict] = []
+    below_threshold: list[dict] = []
     unscored: list[dict] = []
     for model_id in sorted(available):
         if model_id in current_set or model_id in renamed.values():
@@ -137,19 +141,26 @@ def plan_changes(
             continue
         if aa_scores:
             score, key = match_aa_candidate(model_id, aa_scores)
-            if score is not None and score >= min_score:
-                scored.append({"model": model_id, "score": score, "matched": key})
+            if score is not None:
+                entry = {"model": model_id, "score": score, "matched": key}
+                if score >= min_score:
+                    scored.append(entry)
+                else:
+                    # Keep these in the report/plan so the scheduled reviewer can
+                    # still apply judgment for notably new or widely used models.
+                    below_threshold.append(entry)
         else:
             # Without benchmark data we only report, never auto-add.
             unscored.append({"model": model_id, "score": None, "matched": None})
 
     scored.sort(key=lambda c: c["score"], reverse=True)
+    below_threshold.sort(key=lambda c: c["score"], reverse=True)
     return {
         "to_remove": to_remove,
         "renamed": renamed,
         "to_add": scored[:max_additions],
-        "potential_adds": scored[max_additions:] + unscored,
-        "candidates_total": len(scored) + len(unscored),
+        "potential_adds": scored[max_additions:] + below_threshold + unscored,
+        "candidates_total": len(scored) + len(below_threshold) + len(unscored),
         "aa_mode": bool(aa_scores),
     }
 
@@ -224,10 +235,10 @@ def build_report(plan: dict, ts: str) -> str:
         lines.append("")
 
     if plan["potential_adds"]:
-        lines.append(f"### 📋 Potential candidates ({len(plan['potential_adds'])})")
+        lines.append(f"### 📋 Candidate additions ({len(plan['potential_adds'])})")
         lines.append("")
-        lines.append("New chat models on NVIDIA not yet in NIMStats (no Artificial Analysis "
-                     "score above threshold or no benchmark data available):")
+        lines.append("New chat models on NVIDIA that the deterministic sync did not add "
+                     "(ranked by Artificial Analysis intelligence index):")
         lines.append("")
         for c in plan["potential_adds"][:15]:
             score = f"{c['score']:.1f}" if c.get("score") is not None else "—"
@@ -247,6 +258,8 @@ def main() -> int:
                         help="report only, do not modify files")
     parser.add_argument("--report-path", default=None,
                         help="write the markdown report to this file")
+    parser.add_argument("--plan-path", default=None,
+                        help="write the machine-readable change plan to this JSON file")
     parser.add_argument("--min-score", type=float,
                         default=float(os.getenv("AA_MIN_SCORE", "40")),
                         help="minimum Artificial Analysis index for new additions")
@@ -276,10 +289,28 @@ def main() -> int:
     elif api_key:
         print("Warning: Artificial Analysis fetch failed — skipping new additions", file=sys.stderr)
 
+    now = datetime.now(timezone.utc)
     plan = plan_changes(
         current, available, aa_scores, args.min_score, args.max_additions
     )
-    report = build_report(plan, datetime.now(timezone.utc).strftime("%Y-%m-%d"))
+    report = build_report(plan, now.strftime("%Y-%m-%d"))
+
+    if args.plan_path:
+        plan_payload = {
+            "generated_at": now.isoformat(timespec="seconds"),
+            "min_score": args.min_score,
+            "max_auto_additions": args.max_additions,
+            "aa_mode": plan["aa_mode"],
+            "to_remove": plan["to_remove"],
+            "renamed": plan["renamed"],
+            "auto_added": plan["to_add"],
+            "candidates": plan["potential_adds"],
+            "candidates_total": plan["candidates_total"],
+        }
+        Path(args.plan_path).write_text(
+            json.dumps(plan_payload, indent=2) + "\n", encoding="utf-8"
+        )
+        print(f"Plan written to {args.plan_path}")
 
     if plan["aa_mode"]:
         print(f"Plan: {len(plan['to_remove'])} retired, {len(plan['renamed'])} renamed, "
