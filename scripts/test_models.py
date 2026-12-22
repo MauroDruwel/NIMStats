@@ -48,7 +48,6 @@ ALL_MODELS = [
     "nvidia/nemotron-3.5-lightning-30b-a3b",
     "z-ai/glm-5.3-flash",
     "stepfun-ai/step-5-preview",
-    "mistralai/mistral-large-4-1t-a52b",
     "minimaxai/minimax-m3.1-flash",
     "moonshotai/kimi-k3.1-pro",
 ]
