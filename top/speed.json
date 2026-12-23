@@ -2,15 +2,15 @@
   "best_model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
   "provider": "nvidia",
   "score": 93,
-  "intelligence": 13,
-  "uptime": 80.7,
-  "avg_response_time_ms": 6032.795112781955,
+  "intelligence": null,
+  "uptime": 80.8,
+  "avg_response_time_ms": 6037.885553470919,
   "best_response_time_ms": 2627,
   "avg_time_to_first_token_ms": 4618.2,
-  "avg_throughput_tps": 108.0,
-  "total_runs": 659,
-  "success_count": 532,
+  "avg_throughput_tps": 107.9,
+  "total_runs": 660,
+  "success_count": 533,
   "wins": 207,
-  "last_seen": "2026-12-23T01:00:36Z",
-  "generated_at": "2026-12-23T01:20:56Z"
+  "last_seen": "2026-12-23T02:00:27Z",
+  "generated_at": "2026-12-23T02:21:03Z"
 }
