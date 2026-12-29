@@ -16,3 +16,24 @@ updates:
     commit-message:
       prefix: "chore(deps)"
       include: "scope"
+  # Keep the pinned OpenCode CLI used by the model-sync workflow up to date.
+  # The version lives in .github/opencode/package.json; the workflow never uses @latest.
+  - package-ecosystem: "npm"
+    directory: "/.github/opencode"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "03:00"
+    open-pull-requests-limit: 5
+    reviewers:
+      - "MauroDruwel"
+    labels:
+      - "dependencies"
+      - "npm"
+    commit-message:
+      prefix: "chore(deps)"
+      include: "scope"
+    groups:
+      opencode-cli:
+        patterns:
+          - "@opencode/*"

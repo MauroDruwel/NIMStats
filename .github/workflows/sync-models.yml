@@ -7,10 +7,12 @@ on:
   workflow_dispatch:
 
 permissions:
-  id-token: write
   contents: write
   pull-requests: write
-  issues: write
+
+concurrency:
+  group: sync-models
+  cancel-in-progress: false
 
 jobs:
   sync:
@@ -21,53 +23,269 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Get default AI model
-        id: model
-        run: |
-          MODEL=$(curl -sf https://maurodruwel.be/ai/default)
-          
-          if [ -z "$MODEL" ]; then
-            echo "Model endpoint returned an empty response"
-            exit 1
-          fi
-
-          echo "model=$MODEL" >> "$GITHUB_OUTPUT"
-
-      - name: Run OpenCode sync agent
-        uses: anomalyco/opencode/github@latest
+      - name: Apply deterministic retirements and renames
+        id: sync
         env:
           ARTIFICIAL_ANALYSIS_API_KEY: ${{ secrets.ARTIFICIAL_ANALYSIS_API_KEY }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD > /tmp/nimstats-base-sha
+          python3 scripts/sync_models.py \
+            --min-score 40 \
+            --max-additions 0 \
+            --report-path sync-report.md \
+            --plan-path sync-plan.json
+
+          # Snapshot the deterministic roster so agent output can never drop,
+          # rename, or reorder what sync_models.py already applied.
+          python3 - <<'PY'
+          import json
+          import sys
+          sys.path.insert(0, "scripts")
+          from manage_models import _read_all_models
+          with open("/tmp/nimstats-deterministic-models.json", "w", encoding="utf-8") as fh:
+              json.dump(_read_all_models(), fh)
+          PY
+          cp scripts/test_models.py /tmp/nimstats-deterministic-test_models.py
+          cp sync-report.md /tmp/nimstats-sync-report.md
+
+      # Everything below this point is only for judging candidate additions.
+      # Each step is non-fatal so retirements and renames still open a PR if
+      # the CLI install, model endpoint, or agent run fails.
+      - name: Set up Node.js for the OpenCode CLI
+        id: node
+        continue-on-error: true
+        uses: actions/setup-node@v6
         with:
-          model: ${{ steps.model.outputs.model }}
-          use_github_token: true
-          share: false
-          prompt: |
-            You are the NIMStats model-list sync agent, running on a daily schedule. Keep ALL_MODELS in scripts/test_models.py aligned with the models NVIDIA actually hosts.
+          node-version: 24
+          cache: npm
+          cache-dependency-path: .github/opencode/package-lock.json
 
-            1. Fetch the published NVIDIA NIM model list:
-               curl -s https://integrate.api.nvidia.com/v1/models
+      - name: Install pinned OpenCode CLI
+        id: opencode
+        if: steps.node.outcome == 'success'
+        continue-on-error: true
+        run: npm ci --prefix .github/opencode
 
-            2. Read scripts/test_models.py (the ALL_MODELS list) and scripts/sync_models.py (a helper that already implements the diff logic; ARTIFICIAL_ANALYSIS_API_KEY is available in the environment for benchmark data).
+      - name: Get default AI model
+        id: model
+        if: steps.node.outcome == 'success' && steps.opencode.outcome == 'success'
+        continue-on-error: true
+        run: |
+          MODEL=$(curl -sf --max-time 20 https://maurodruwel.be/ai/default || true)
+          if [ -z "$MODEL" ]; then
+            echo "::warning::Model endpoint returned an empty response; skipping agent review."
+            exit 0
+          fi
+          if ! printf '%s' "$MODEL" | grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._/-]+$'; then
+            echo "::warning::Model endpoint returned an invalid model identifier; skipping agent review."
+            exit 0
+          fi
+          echo "model=$MODEL" >> "$GITHUB_OUTPUT"
 
-            3. Run `python3 scripts/sync_models.py --dry-run` as a starting point and inspect its output carefully.
+      - name: Review candidate additions with OpenCode
+        id: agent
+        if: steps.sync.outcome == 'success' && steps.node.outcome == 'success' && steps.opencode.outcome == 'success' && steps.model.outputs.model != ''
+        continue-on-error: true
+        env:
+          MODEL: ${{ steps.model.outputs.model }}
+          SYNC_PROMPT: |
+            You are the NIMStats model-list additions reviewer. The deterministic sync has already applied retirements and renames to scripts/test_models.py; never undo, remove, rename, or reorder those entries.
 
-            4. Decide on changes:
-               - RETIRE models absent from NVIDIA's list by removing them from ALL_MODELS. The roster applies to future benchmark runs.
-               - RENAME models NVIDIA republished under a new id, using the RENAMES mapping in sync_models.py.
-               - ADD new chat models worth benchmarking. Use your judgment on what people will actually use: NVIDIA hosts the newest flagship releases, so prefer those. The Artificial Analysis intelligence index is guidance, not a hard cutoff — a rough bar of ~40, but you may include notably newer or widely-used models below that (e.g. a brand-new flagship release at 38 is a better add than a 3-year-old model at 60). Exclude non-chat models (embeddings, rerankers, vision/audio-only, guard/safety, image-gen, etc.) and exclude niche or domain-specialized models unless they are clearly popular. Cap new additions at 8 per run. If no benchmark data is available, do not add models.
+            Read sync-plan.json (the deterministic change plan) and scripts/test_models.py. Your ONLY job is to decide whether any new chat models should be added to ALL_MODELS.
 
-            5. Apply the changes: edit the ALL_MODELS list in scripts/test_models.py (you can reuse the logic in sync_models.py / manage_models.py rather than hand-editing).
-               Keep the PR limited to `scripts/test_models.py`. Use roster-only edits so historical D1 results for retired models are retained. The default-branch benchmark workflow regenerates the `top/` endpoints after merge.
+            Rules:
+            - Only consider candidates from sync-plan.json (`candidates`). `sync_models.py` already filters out non-chat model families and applied `to_remove` / `renamed`.
+            - `max_auto_additions: 0` and an empty `auto_added` mean the deterministic script made no automatic additions; that is not a limit on your review. You may add up to 8 models.
+            - Append additions at the end of ALL_MODELS. Do not modify any existing entry.
+            - If `aa_mode` is false or a candidate has no Artificial Analysis score, do not add it.
+            - Use judgment on what people will actually use. The Artificial Analysis intelligence index is guidance, not a hard cutoff: a rough bar is ~40, but you may include notably newer or widely used models below that (a brand-new flagship at 38 is a better add than a 3-year-old model at 60). Exclude niche or domain-specialized models unless they are clearly popular.
+            - Add at most 8 models total.
+            - If nothing is worth adding, leave scripts/test_models.py untouched.
+            - Edit only scripts/test_models.py. Do not run git, do not commit, push, or create a PR, and do not touch top/.
+            - Validate with: python3 -m py_compile scripts/test_models.py scripts/sync_models.py
+            - Write a short Markdown summary of the additions you made (or "No additions were made.") and your reasoning to /tmp/nimstats-agent-report.md.
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=30s 15m \
+            ./.github/opencode/node_modules/.bin/opencode run \
+              --model "$MODEL" \
+              --auto \
+              --title "NIMStats model sync additions" \
+              "$SYNC_PROMPT"
 
-            6. Validate: `python3 -m py_compile scripts/test_models.py scripts/sync_models.py` and confirm the groups in test_models.py are still balanced (they derive from the list size). If `top/` was touched or created, discard it (e.g. `git checkout -- top/ 2>/dev/null || true`).
+      - name: Validate roster and discard unsafe agent edits
+        id: validate
+        if: always() && steps.sync.outcome == 'success'
+        env:
+          AGENT_OUTCOME: ${{ steps.agent.outcome }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import shutil
+          import sys
+          from pathlib import Path
 
-            7. If the model list is unchanged, print "No model list changes" and stop — do NOT create a PR.
+          sys.path.insert(0, "scripts")
+          from manage_models import _read_all_models, _write_all_models
 
-            8. Otherwise open or update the PR:
-               - Branch: chore/sync-model-list (never push to main)
-               - Stage and commit only `scripts/test_models.py` (`git add scripts/test_models.py`).
-               - Title: "chore: sync NVIDIA model list"
-               - Body: a Markdown report with the date, the retired models, the renamed models, and the added models with their Artificial Analysis intelligence index (and a note if benchmark data was unavailable).
-               - Use the gh CLI (authenticated via GITHUB_TOKEN). First run `gh pr list --head chore/sync-model-list --json number -q '.[0].number'`; if a PR exists, update it with `gh pr edit`, otherwise create it with `gh pr create --base main --head chore/sync-model-list`.
-               - Commit message: "chore: sync NVIDIA model list"
+          deterministic_file = Path("/tmp/nimstats-deterministic-test_models.py")
+          target = Path("scripts/test_models.py")
+          deterministic = json.loads(
+              Path("/tmp/nimstats-deterministic-models.json").read_text(encoding="utf-8")
+          )
+          plan = json.loads(Path("sync-plan.json").read_text(encoding="utf-8"))
+          candidate_scores = {
+              c.get("model"): c.get("score") for c in plan.get("candidates", [])
+          }
+          fallback = Path("/tmp/nimstats-agent-fallback.md")
+          agent_outcome = os.environ.get("AGENT_OUTCOME", "")
+          note = None
+          final = deterministic
+
+          def restore_deterministic() -> None:
+              shutil.copyfile(deterministic_file, target)
+
+          if agent_outcome != "success":
+              note = (
+                  f"Agent review did not complete (`{agent_outcome or 'skipped'}`); "
+                  "only deterministic retirements and renames were kept."
+              )
+              restore_deterministic()
+          else:
+              candidate = None
+              try:
+                  candidate = _read_all_models()
+              except Exception as exc:
+                  note = (
+                      f"Agent edits could not be parsed ({type(exc).__name__}); "
+                      "the deterministic roster was kept."
+                  )
+              if candidate is not None:
+                  additions = [m for m in candidate if m not in deterministic]
+                  missing = [m for m in deterministic if m not in candidate]
+                  if missing:
+                      note = (
+                          "Agent edits removed or renamed deterministic roster entries; "
+                          "the deterministic roster was kept."
+                      )
+                  elif candidate[: len(deterministic)] != deterministic:
+                      note = (
+                          "Agent edits reordered the deterministic roster; "
+                          "the deterministic roster was kept."
+                      )
+                  elif len(candidate) != len(set(candidate)):
+                      note = (
+                          "Agent edits introduced duplicate roster entries; "
+                          "the deterministic roster was kept."
+                      )
+                  elif len(additions) > 8:
+                      note = (
+                          "Agent edits added more than 8 models; "
+                          "the deterministic roster was kept."
+                      )
+                  elif additions and not plan.get("aa_mode"):
+                      note = (
+                          "Agent added models without Artificial Analysis data; "
+                          "the deterministic roster was kept."
+                      )
+                  elif any(candidate_scores.get(m) is None for m in additions):
+                      note = (
+                          "Agent added models that were not scored candidates from "
+                          "sync-plan.json; the deterministic roster was kept."
+                      )
+                  elif candidate == deterministic:
+                      if target.read_text(encoding="utf-8") != deterministic_file.read_text(encoding="utf-8"):
+                          restore_deterministic()
+                  else:
+                      final = candidate
+                      # Rebuild from the deterministic snapshot so only the
+                      # ALL_MODELS additions survive, never other edits.
+                      restore_deterministic()
+                      _write_all_models(final)
+              if note is not None:
+                  restore_deterministic()
+
+          if note:
+              fallback.write_text(note + "\n", encoding="utf-8")
+              print(f"::warning::{note}")
+
+          additions = [m for m in final if m not in deterministic]
+          Path("/tmp/nimstats-agent-additions.json").write_text(
+              json.dumps(additions) + "\n", encoding="utf-8"
+          )
+          print(f"Roster: {len(deterministic)} deterministic model(s), {len(additions)} agent addition(s)")
+          PY
+          python3 -m py_compile scripts/test_models.py scripts/sync_models.py
+
+      - name: Open or update sync pull request
+        id: publish
+        if: always() && steps.sync.outcome == 'success' && steps.validate.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          BASE_SHA=$(cat /tmp/nimstats-base-sha)
+
+          # Be defensive if the agent ran git despite instructions. A mixed
+          # reset keeps the working tree but clears the index, so only
+          # scripts/test_models.py can be committed below.
+          if [ "$(git rev-parse HEAD)" != "$BASE_SHA" ]; then
+            echo "::warning::Agent review created commits; flattening them into the working tree."
+            git reset "$BASE_SHA"
+          fi
+
+          if git diff "$BASE_SHA" --quiet -- scripts/test_models.py; then
+            echo "No model list changes"
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B chore/sync-model-list "$BASE_SHA"
+          git add scripts/test_models.py
+          git commit -m "chore: sync NVIDIA model list"
+
+          gh auth setup-git
+          REMOTE_SHA=$(git ls-remote origin refs/heads/chore/sync-model-list | cut -f1)
+          if [ -n "$REMOTE_SHA" ]; then
+            git push --force-with-lease=refs/heads/chore/sync-model-list:"$REMOTE_SHA" \
+              origin HEAD:refs/heads/chore/sync-model-list
+          else
+            git push origin HEAD:refs/heads/chore/sync-model-list
+          fi
+
+          BODY=$(mktemp)
+          cp /tmp/nimstats-sync-report.md "$BODY"
+          if [ -f /tmp/nimstats-agent-report.md ]; then
+            {
+              echo
+              echo "---"
+              echo
+              echo "## Agent additions review"
+              echo
+              cat /tmp/nimstats-agent-report.md
+            } >> "$BODY"
+          fi
+          if [ -f /tmp/nimstats-agent-fallback.md ]; then
+            {
+              echo
+              echo "> ⚠️ $(cat /tmp/nimstats-agent-fallback.md)"
+            } >> "$BODY"
+          elif [ ! -f /tmp/nimstats-agent-report.md ]; then
+            {
+              echo
+              echo "> ℹ️ The agent review produced no report; only deterministic changes were kept."
+            } >> "$BODY"
+          fi
+
+          PR=$(gh pr list --head chore/sync-model-list --json number -q '.[0].number')
+          if [ -n "$PR" ]; then
+            gh pr edit "$PR" --title "chore: sync NVIDIA model list" --body-file "$BODY"
+            echo "Updated PR #$PR"
+          else
+            gh pr create --base main --head chore/sync-model-list \
+              --title "chore: sync NVIDIA model list" --body-file "$BODY"
+          fi

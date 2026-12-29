@@ -15,6 +15,10 @@ node_modules/
 package-lock.json
 yarn.lock
 
+# The model-sync workflow pins its OpenCode CLI in a committed lockfile so
+# Dependabot can update it; do not ignore that one lockfile.
+!/.github/opencode/package-lock.json
+
 # IDE
 .idea/
 *.swp
