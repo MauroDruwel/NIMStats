@@ -1,16 +1,16 @@
 {
-  "best_model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "best_model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
   "provider": "nvidia",
-  "score": 89,
+  "score": 98,
   "intelligence": null,
-  "uptime": 99.9,
-  "avg_response_time_ms": 7441.524339360222,
-  "best_response_time_ms": 2803,
-  "avg_time_to_first_token_ms": 1065.2,
-  "avg_throughput_tps": 81.2,
+  "uptime": 81.8,
+  "avg_response_time_ms": 6702.353140916808,
+  "best_response_time_ms": 2728,
+  "avg_time_to_first_token_ms": 5042.0,
+  "avg_throughput_tps": 97.3,
   "total_runs": 720,
-  "success_count": 719,
-  "wins": 175,
-  "last_seen": "2026-12-30T04:00:26Z",
-  "generated_at": "2026-12-30T04:20:06Z"
+  "success_count": 589,
+  "wins": 249,
+  "last_seen": "2026-12-30T05:00:29Z",
+  "generated_at": "2026-12-30T05:19:58Z"
 }
